@@ -45,27 +45,44 @@
         </div>
 
         <div class="controls" aria-label="Controls">
-          <div class="control">
+          <div class="control desk">
             <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
             <div><strong>Walk</strong><span>arrow keys work too</span></div>
           </div>
-          <div class="control">
+          <div class="control desk">
             <div class="keys"><kbd class="wide">Mouse</kbd></div>
             <div><strong>Look</strong><span>click to capture cursor</span></div>
           </div>
-          <div class="control">
+          <div class="control desk">
             <div class="keys"><kbd class="wide">Shift</kbd></div>
             <div><strong>Hurry</strong><span>hold while walking</span></div>
           </div>
-          <div class="control">
+          <div class="control desk">
             <div class="keys"><kbd>M</kbd></div>
             <div><strong>Sound</strong><span>ambience, music, footsteps</span></div>
+          </div>
+          <div class="control touch">
+            <div class="keys"><kbd class="wide">Stick</kbd></div>
+            <div><strong>Walk</strong><span>push to the rim to hurry</span></div>
+          </div>
+          <div class="control touch">
+            <div class="keys"><kbd class="wide">Drag</kbd></div>
+            <div><strong>Look</strong><span>drag anywhere on the view</span></div>
+          </div>
+          <div class="control touch">
+            <div class="keys"><kbd class="wide">Sound</kbd></div>
+            <div><strong>Ambience</strong><span>tap the chip in the corner</span></div>
+          </div>
+          <div class="control touch">
+            <div class="keys"><kbd class="wide">Pause</kbd></div>
+            <div><strong>Menu</strong><span>tap Pause in the corner</span></div>
           </div>
         </div>
 
         <div class="card-foot">
           <span>Island platform · trains in both directions</span>
-          <span><kbd>R</kbd> back to start · <kbd>Esc</kbd> release mouse</span>
+          <span class="desk"><kbd>R</kbd> back to start · <kbd>Esc</kbd> release mouse</span>
+          <span class="touch">Pause in the corner stops the walk</span>
         </div>
       </div>
     </section>
@@ -78,18 +95,24 @@
           <span class="chip-sep">/</span>
           <span>Gleis 2</span>
         </div>
-        <div class="chip chip-right" id="soundChip">Sound on <kbd>M</kbd></div>
+        <div class="hud-actions">
+          <div class="chip chip-right" id="soundChip">Sound on <kbd>M</kbd></div>
+          <button id="pauseButton" class="chip chip-button" type="button">Pause</button>
+        </div>
       </div>
 
       <div class="crosshair" aria-hidden="true"></div>
+      <div id="stick" class="stick" aria-hidden="true"><span class="stick-knob"></span></div>
       <div class="hud-toast" id="toast" role="status" aria-live="polite"></div>
 
       <div class="hud-bottom">
         <div class="hint" id="hint">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
-          <span><kbd>Shift</kbd> hurry</span>
-          <span><kbd>R</kbd> reset</span>
-          <span><kbd>Esc</kbd> pause</span>
+          <span class="desk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+          <span class="desk"><kbd>Shift</kbd> hurry</span>
+          <span class="desk"><kbd>R</kbd> reset</span>
+          <span class="desk"><kbd>Esc</kbd> pause</span>
+          <span class="touch">stick to walk · drag to look</span>
+          <span class="touch">Pause in the corner</span>
         </div>
       </div>
     </div>

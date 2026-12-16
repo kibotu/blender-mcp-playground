@@ -12,6 +12,7 @@ import { createControls } from './controls.js';
 import { createStationAudio } from './audio.js';
 import { createTrains } from './train.js';
 import { createPeople } from './people.js';
+import { QUALITY } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +26,7 @@ const loadRow = $('loadRow');
 const loadFill = $('loadFill');
 const loadText = $('loadText');
 const soundChip = $('soundChip');
+const pauseButton = $('pauseButton');
 const toastEl = $('toast');
 const hint = $('hint');
 
@@ -84,6 +86,21 @@ function updateSoundUI() {
   soundChip.innerHTML = `${on ? 'Sound on' : 'Sound off'} <kbd>M</kbd>`;
 }
 
+function toggleSound() {
+  if (state !== 'playing') return;
+  const on = audio.toggle();
+  updateSoundUI();
+  showToast(on ? 'Sound on' : 'Sound off');
+}
+
+// called once, when the watchdog decides this device cannot hold 30 fps
+function applyQuality() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+  renderer.shadowMap.enabled = false;
+  if (bloom) bloom.enabled = false;
+  if (dust) dust.setCount(80);
+}
+
 function showError(message) {
   kickerStatus.textContent = 'Error';
   kickerStatus.classList.remove('ready', 'paused');
@@ -107,7 +124,7 @@ function buildLights() {
       spot.position.set(0, 4.14, z);
       spot.target.position.set(0, 0, z - 0.6);
       spot.castShadow = true;
-      spot.shadow.mapSize.set(1024, 1024);
+      spot.shadow.mapSize.set(QUALITY.shadowMap, QUALITY.shadowMap);
       spot.shadow.camera.near = 0.5;
       spot.shadow.camera.far = 14;
       spot.shadow.bias = -0.0006;
@@ -148,7 +165,7 @@ function buildLights() {
     const tunnelFill = new THREE.PointLight(0x8fa7bf, 5, 14, 2);
     tunnelFill.position.set(x, 2.6, -44);
     scene.add(tunnelFill);
-    for (const z of [12, -22]) {
+    for (const z of QUALITY.low ? [12] : [12, -22]) {
       const trough = new THREE.PointLight(0xcfe0ee, 6, 15, 2);
       trough.position.set(x, 3.05, z);
       scene.add(trough);
@@ -157,7 +174,7 @@ function buildLights() {
 }
 
 function createDust() {
-  const COUNT = 240;
+  const COUNT = QUALITY.dust;
   const base = new Float32Array(COUNT * 3);
   const phase = new Float32Array(COUNT);
   const positions = new Float32Array(COUNT * 3);
@@ -208,6 +225,9 @@ function createDust() {
 
   return {
     points,
+    setCount(n) {
+      geometry.setDrawRange(0, Math.min(n, COUNT));
+    },
     update(t) {
       const pos = geometry.attributes.position.array;
       for (let i = 0; i < COUNT; i++) {
@@ -283,7 +303,7 @@ function onModelLoaded(gltf) {
   dust = createDust();
   buildLights();
 
-  window.__stationDebug = { scene, camera, renderer, controls, audio, signs, trains, people, sceneState: () => state };
+  window.__stationDebug = { scene, camera, renderer, controls, audio, signs, trains, people, sceneState: () => state, composer, quality: QUALITY };
 
   loadRow.classList.add('done');
   loadFill.style.width = '100%';
@@ -303,7 +323,7 @@ function init() {
     showError('WebGL is not available in this browser.');
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY.pixelCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -328,13 +348,15 @@ function init() {
   if (room.dispose) room.dispose();
   pmrem.dispose();
 
-  composer = new EffectComposer(renderer);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(window.innerWidth, window.innerHeight);
-  composer.addPass(new RenderPass(scene, camera));
-  bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.42, 0.86);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  if (QUALITY.composer) {
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.42, 0.86);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
 
   controls = createControls({
     camera,
@@ -353,7 +375,10 @@ function init() {
     },
     onStep: (intensity, sprint) => audio.footstep(intensity, sprint),
     onRespawn: () => showToast('Back at the entrance'),
+    stick: $('stick'),
   });
+
+  if (QUALITY.touch) document.body.classList.add('touch');
 
   startButton.addEventListener('click', () => {
     if (state === 'intro') {
@@ -363,12 +388,11 @@ function init() {
     play();
   });
 
+  soundChip.addEventListener('click', toggleSound);
+  pauseButton.addEventListener('click', () => pause());
+
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyM' && !e.repeat && state === 'playing') {
-      const on = audio.toggle();
-      updateSoundUI();
-      showToast(on ? 'Sound on' : 'Sound off');
-    }
+    if (e.code === 'KeyM' && !e.repeat) toggleSound();
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -380,10 +404,12 @@ function init() {
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY.pixelCap));
     renderer.setSize(w, h);
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(w, h);
+    if (composer) {
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(w, h);
+    }
   });
 
   updateSoundUI();
@@ -418,6 +444,7 @@ function init() {
   );
 
   let lastFrame = performance.now();
+  let slowFrames = 0;
   const frame = (now) => {
     requestAnimationFrame(frame);
     const dt = Math.min(Math.max((now - lastFrame) / 1000, 0), 0.05);
@@ -445,7 +472,18 @@ function init() {
       if (people) people.update(dt);
     }
 
-    composer.render();
+    if (composer && !QUALITY.low) composer.render();
+    else renderer.render(scene, camera);
+
+    if (state === 'playing') {
+      if (dt > 0.033) slowFrames++;
+      else if (slowFrames) slowFrames--;
+      if (!QUALITY.low && slowFrames > 90) {
+        QUALITY.low = true;
+        applyQuality();
+        showToast('Detail reduced for this device');
+      }
+    }
   };
   requestAnimationFrame(frame);
 }

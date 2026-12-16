@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality.js';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -10,11 +11,20 @@ export function mulberry32(seed) {
   };
 }
 
+// Every draw callback works in the logical width/height it is given; the scale only shrinks
+// the canvas behind it, so a smaller tier costs less memory without touching the artwork.
+export function scaledCanvas(canvas, width, height, ctx) {
+  const scale = QUALITY.texScale;
+  canvas.width = Math.max(32, Math.round(width * scale));
+  canvas.height = Math.max(32, Math.round(height * scale));
+  if (scale !== 1) ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  return scale;
+}
+
 export function createCanvasTexture(width, height, draw, { clamp = false, repeat = null } = {}) {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
   const ctx = canvas.getContext('2d');
+  scaledCanvas(canvas, width, height, ctx);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   draw(ctx, width, height);

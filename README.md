@@ -28,6 +28,8 @@ Node 20.19 or newer. Everything is procedural at runtime — no texture files to
 
 ## Controls
 
+Keyboard and mouse:
+
 | Input | Action |
 | --- | --- |
 | `W` `A` `S` `D` / arrows | Walk (arrow keys work too) |
@@ -36,6 +38,15 @@ Node 20.19 or newer. Everything is procedural at runtime — no texture files to
 | `M` | Sound on / off (station hum, tunnel rumble, footsteps, music, announcement chimes) |
 | `Esc` | Release the cursor and pause |
 | `R` | Back to the start |
+
+Touch:
+
+| Input | Action |
+| --- | --- |
+| Thumbstick, bottom left | Walk. Analog — a small push walks, pushing to the rim hurries |
+| Drag on the view | Look |
+| Tap the `Sound` chip | Sound on / off |
+| Tap `Pause` | Pause |
 
 `Esc` pauses. The overlay button continues. `R` respawns if you get stuck.
 
@@ -65,8 +76,9 @@ One reference photo, OpenCode driving Blender through Blender MCP, and a GLB han
 | `src/signs.js` | Departure boards, disruption announcements, clock, U roundels, exit and shop signs |
 | `src/train.js` | The two passing U-Bahn trains and their schedule |
 | `src/people.js` | Commuter idle motion and walking cycles |
-| `src/controls.js` | Movement, look, collisions, pause |
+| `src/controls.js` | Movement, look, collisions, pause, thumbstick |
 | `src/audio.js` | WebAudio ambience, footsteps, music, announcement chimes |
+| `src/quality.js` | Device tier detection and the knobs each tier changes |
 | `src/textures-base.js` | Shared seeded RNG and canvas-texture helper |
 | `docs/` | Screenshots and the source reference photo |
 
@@ -82,4 +94,6 @@ Two details make it work under `https://<user>.github.io/<repo>/`: `vite.config.
 - The photo is taken standing at the platform edge looking down one track, so the kiosk, column row, benches and bin are placed along the near side of the island and sit close to the left platform edge. It reads like the photograph rather than like a planned cross-section.
 - Trains run through without stopping: there is no dwell, no doors opening, and no announcement spoken aloud — disruption is text on the boards plus a chime.
 - Commuter, product and shoe materials keep the flat colours they were exported with; the 25 unrecognised material names in the console log are those props, not an error.
-- The production bundle is one 705 kB chunk (180 kB gzipped), three.js taking most of it. Fine for one page, worth splitting if more is added.
+- The production bundle is one 709 kB chunk (182 kB gzipped), three.js taking most of it. Fine for one page, worth splitting if more is added.
+- Two render tiers, picked in `src/quality.js`. Desktop keeps bloom, a 1024 shadow map, 1.75 pixel ratio and full-size canvas textures (44 MB of them). A touch or low-core device gets no post-processing at all, a 512 shadow map, 1.2 pixel ratio, half-size textures (11 MB), fewer dust motes, one trough light per side instead of two, and 6 Hz boards. If a device still cannot hold 30 fps for a couple of seconds, a watchdog drops it to the lower setting once more and says so on screen; texture sizes are decided at load, so they do not shrink mid-session.
+- The departure boards used to repaint every lit LED with a canvas arc, about 25000 arcs twice a second, which cost 7.8 ms per refresh on desktop and would have been unplayable on a phone. They now composite into a pixel buffer they own and only repaint the scrolling ticker strip unless a line of text actually changed: 0.6-1.1 ms per refresh, same pixels out.

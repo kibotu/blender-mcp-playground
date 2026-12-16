@@ -22,6 +22,7 @@ export function createControls({
   onPauseRequest,
   onStep,
   onRespawn,
+  stick,
 }) {
   const EYE = 1.68;
   const RADIUS = 0.27;
@@ -46,8 +47,10 @@ export function createControls({
   let active = false;
   let locked = false;
   let dragging = false;
+  let dragId = -1;
   let lastX = 0;
   let lastY = 0;
+  const push = { x: 0, y: 0, active: false, sprint: false };
   let stepAcc = 0;
   let bobPhase = 0;
   let bobBlend = 0;
@@ -143,9 +146,13 @@ export function createControls({
       return;
     }
 
-    const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    let fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    let strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    if (push.active) {
+      fwd = -push.y;
+      strafe = push.x;
+    }
+    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || push.sprint;
     const speed = sprint ? SPRINT_SPEED : WALK_SPEED;
 
     let targetX = 0;
@@ -153,11 +160,13 @@ export function createControls({
     if (fwd !== 0 || strafe !== 0) {
       const sin = Math.sin(state.yaw);
       const cos = Math.cos(state.yaw);
-      targetX = -sin * fwd + cos * strafe;
-      targetZ = -cos * fwd - sin * strafe;
-      const len = Math.hypot(targetX, targetZ) || 1;
-      targetX = (targetX / len) * speed;
-      targetZ = (targetZ / len) * speed;
+      const mx = -sin * fwd + cos * strafe;
+      const mz = -cos * fwd - sin * strafe;
+      const len = Math.hypot(mx, mz) || 1;
+      // keys keep their full speed, the thumbstick stays analog
+      const ease = len > 1 ? 1 / len : len;
+      targetX = mx * ease * speed;
+      targetZ = mz * ease * speed;
     }
 
     const accel = 1 - Math.exp(-dt * 9);
@@ -206,6 +215,7 @@ export function createControls({
   function start() {
     active = true;
     dragging = false;
+    dragId = -1;
     keys.clear();
     requestLock();
   }
@@ -213,9 +223,14 @@ export function createControls({
   function stop() {
     active = false;
     dragging = false;
+    dragId = -1;
     keys.clear();
     vel.x = 0;
     vel.z = 0;
+    push.active = false;
+    push.x = 0;
+    push.y = 0;
+    push.sprint = false;
     if (document.pointerLockElement === domElement) document.exitPointerLock();
   }
 
@@ -255,17 +270,19 @@ export function createControls({
   function onBlur() {
     keys.clear();
     dragging = false;
+    dragId = -1;
   }
 
-  function onMouseDown(e) {
-    if (!active || locked || e.button !== 0) return;
+  function onPointerDown(e) {
+    if (!active || locked || dragId >= 0 || e.button !== 0) return;
     dragging = true;
+    dragId = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
     e.preventDefault();
   }
 
-  function onMouseMove(e) {
+  function onPointerMove(e) {
     if (!active) return;
     let dx = 0;
     let dy = 0;
@@ -273,12 +290,12 @@ export function createControls({
     if (locked) {
       dx = e.movementX || 0;
       dy = e.movementY || 0;
-    } else if (dragging) {
+    } else if (dragging && e.pointerId === dragId) {
       dx = e.clientX - lastX;
       dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      sens = 0.0028;
+      sens = 0.003;
     } else {
       return;
     }
@@ -287,9 +304,68 @@ export function createControls({
     state.pitch = clampPitch(state.pitch - dy * sens);
   }
 
-  function onMouseUp() {
+  function onPointerUp(e) {
+    if (e.pointerId !== dragId) return;
     dragging = false;
+    dragId = -1;
   }
+
+  function bindStick(el) {
+    if (!el) return;
+    let id = -1;
+    let cx = 0;
+    let cy = 0;
+    let reach = 1;
+
+    const move = (e) => {
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const len = Math.hypot(dx, dy);
+      const clamp = len > reach ? reach / len : 1;
+      push.x = (dx * clamp) / reach;
+      push.y = (dy * clamp) / reach;
+      push.sprint = len > reach * 0.86;
+      el.style.setProperty('--stick-x', `${Math.round(dx * clamp)}px`);
+      el.style.setProperty('--stick-y', `${Math.round(dy * clamp)}px`);
+    };
+
+    const release = (e) => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      push.active = false;
+      push.x = 0;
+      push.y = 0;
+      push.sprint = false;
+      el.classList.remove('on');
+      el.style.setProperty('--stick-x', '0px');
+      el.style.setProperty('--stick-y', '0px');
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      if (!active || id >= 0) return;
+      const box = el.getBoundingClientRect();
+      cx = box.left + box.width / 2;
+      cy = box.top + box.height / 2;
+      reach = box.width * 0.3;
+      id = e.pointerId;
+      try {
+        el.setPointerCapture(id);
+      } catch {
+        // touch pointers are captured to their target already
+      }
+      el.classList.add('on');
+      push.active = true;
+      move(e);
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId === id) move(e);
+    });
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+  }
+
+  bindStick(stick);
 
   function onContextMenu(e) {
     if (active) e.preventDefault();
@@ -300,9 +376,10 @@ export function createControls({
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
-  domElement.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
+  domElement.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
   domElement.addEventListener('contextmenu', onContextMenu);
 
   syncCamera();
@@ -331,9 +408,10 @@ export function createControls({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
-      domElement.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
+      domElement.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       domElement.removeEventListener('contextmenu', onContextMenu);
     },
   };

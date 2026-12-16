@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { QUALITY } from './quality.js';
+import { scaledCanvas } from './textures-base.js';
 
 const TAU = Math.PI * 2;
 const TEXT = 'Arial, "Helvetica Neue", sans-serif';
@@ -30,9 +32,8 @@ function fitFont(ctx, text, weight, family, startSize, maxWidth, minSize = 18) {
 
 function makeSignMaterial(w, h, draw, brightness = 1) {
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
   const ctx = canvas.getContext('2d');
+  scaledCanvas(canvas, w, h, ctx);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   draw(ctx, w, h);
@@ -345,10 +346,18 @@ function createBoard(spec, service) {
   const PITCH = 4;
   const COLS = W / PITCH;
   const ROWS = H / PITCH;
+  const SX = 24;
+  const SY = 248;
+  const SW = W - 214;
+  const SH = 96;
+
+  const SCALE = QUALITY.texScale;
+  const PW = Math.round(W * SCALE);
+  const PH = Math.round(H * SCALE);
 
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = PW;
+  canvas.height = PH;
   const ctx = canvas.getContext('2d');
 
   const src = document.createElement('canvas');
@@ -356,20 +365,30 @@ function createBoard(spec, service) {
   src.height = H;
   const s = src.getContext('2d', { willReadFrequently: true });
 
-  const bg = document.createElement('canvas');
-  bg.width = W;
-  bg.height = H;
-  const bctx = bg.getContext('2d');
-  bctx.fillStyle = '#040302';
-  bctx.fillRect(0, 0, W, H);
-  bctx.fillStyle = 'rgba(56,32,10,0.5)';
-  for (let gy = 0; gy < ROWS; gy++) {
-    for (let gx = 0; gx < COLS; gx++) {
-      bctx.beginPath();
-      bctx.arc(gx * PITCH + 2, gy * PITCH + 2, 1.12, 0, TAU);
-      bctx.fill();
+  // the unlit dot grid, read once; every refresh composites dots over it in a buffer we own
+  const bg = new Uint8ClampedArray(PW * PH * 4);
+  {
+    const grid = document.createElement('canvas');
+    grid.width = PW;
+    grid.height = PH;
+    const g = grid.getContext('2d');
+    if (SCALE !== 1) g.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    g.fillStyle = '#040302';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(56,32,10,0.5)';
+    for (let gy = 0; gy < ROWS; gy++) {
+      for (let gx = 0; gx < COLS; gx++) {
+        g.beginPath();
+        g.arc(gx * PITCH + 2, gy * PITCH + 2, 1.12, 0, TAU);
+        g.fill();
+      }
     }
+    bg.set(g.getImageData(0, 0, PW, PH).data);
   }
+
+  const frame = ctx.createImageData(PW, PH);
+  const fd = frame.data;
+  fd.set(bg);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -378,6 +397,102 @@ function createBoard(spec, service) {
   tex.wrapT = THREE.ClampToEdgeWrapping;
   const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: true });
   mat.color.setRGB(1.34, 1.3, 1.22);
+
+  // coverage read off the very arc shape the unlit grid is drawn with, so lit and unlit dots
+  // land on the same half-pixel grid the canvas antialiasing produces
+  function dotMask(radius, cx, cy) {
+    const r = radius * SCALE;
+    const reach = Math.ceil(r) + 1;
+    const size = reach * 2 + 1;
+    const sprite = document.createElement('canvas');
+    sprite.width = size;
+    sprite.height = size;
+    const p = sprite.getContext('2d');
+    p.fillStyle = '#ffffff';
+    p.beginPath();
+    p.arc(reach + cx * SCALE, reach + cy * SCALE, r, 0, TAU);
+    p.fill();
+    const d = p.getImageData(0, 0, size, size).data;
+    const off = [];
+    const alpha = [];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cover = d[(y * size + x) * 4 + 3];
+        if (cover > 5) {
+          off.push((y - reach) * PW + (x - reach));
+          alpha.push(cover / 255);
+        }
+      }
+    }
+    return { off, alpha, n: off.length };
+  }
+
+  const dot = dotMask(1.62, 0, 0);
+  const hot = dotMask(0.78, -0.25, -0.25);
+
+  function restore(x0, y0, x1, y1) {
+    const px0 = Math.round(x0 * SCALE);
+    const px1 = Math.round(x1 * SCALE);
+    const py0 = Math.round(y0 * SCALE);
+    const py1 = Math.round(y1 * SCALE);
+    for (let y = py0; y < py1; y++) {
+      const from = (y * PW + px0) * 4;
+      const to = (y * PW + px1) * 4;
+      fd.set(bg.subarray(from, to), from);
+    }
+  }
+
+  function stamp(x0, y0, x1, y1) {
+    const sw = x1 - x0;
+    const sh = y1 - y0;
+    const img = s.getImageData(x0, y0, sw, sh).data;
+    const gx0 = Math.max(0, Math.ceil((x0 - 2) / PITCH));
+    const gx1 = Math.min(COLS, Math.ceil((x1 - 2) / PITCH));
+    const gy0 = Math.max(0, Math.ceil((y0 - 2) / PITCH));
+    const gy1 = Math.min(ROWS, Math.ceil((y1 - 2) / PITCH));
+    const dn = dot.n;
+    const hn = hot.n;
+    for (let gy = gy0; gy < gy1; gy++) {
+      const py = gy * PITCH + 2;
+      const srcRow = (py - y0) * sw;
+      const outRow = ((py * SCALE) | 0) * PW;
+      for (let gx = gx0; gx < gx1; gx++) {
+        const px = gx * PITCH + 2;
+        const at = (srcRow + px - x0) * 4;
+        const r = img[at];
+        const gr = img[at + 1];
+        const v = r > gr ? r : gr;
+        if (v < 26) continue;
+        const a = v / 255;
+        const red = r > gr * 1.4;
+        const cr = red ? 150 + 105 * a : 176 + 76 * a;
+        const cg = red ? 24 + 46 * a : 76 + 98 * a;
+        const cb = red ? 18 + 34 * a : 6 + 48 * a;
+        const base = outRow + ((px * SCALE) | 0);
+        for (let k = 0; k < dn; k++) {
+          const i = (base + dot.off[k]) * 4;
+          const m = dot.alpha[k];
+          const inv = 1 - m;
+          fd[i] = fd[i] * inv + cr * m;
+          fd[i + 1] = fd[i + 1] * inv + cg * m;
+          fd[i + 2] = fd[i + 2] * inv + cb * m;
+        }
+        if (a > 0.78) {
+          const hg = red ? 196 : 242;
+          const hb = red ? 182 : 205;
+          const ha = red ? 0.5 : 0.55;
+          for (let k = 0; k < hn; k++) {
+            const i = (base + hot.off[k]) * 4;
+            const m = hot.alpha[k] * ha;
+            const inv = 1 - m;
+            fd[i] = fd[i] * inv + 255 * m;
+            fd[i + 1] = fd[i + 1] * inv + hg * m;
+            fd[i + 2] = fd[i + 2] * inv + hb * m;
+          }
+        }
+      }
+    }
+  }
 
   const rows = spec.dests.map((dest, i) => ({ dest, due: 110 + i * 200, cancelled: false, delay: 0 }));
 
@@ -416,11 +531,28 @@ function createBoard(spec, service) {
     s.textAlign = 'left';
   }
 
-  function drawBoard(elapsed) {
-    const d = new Date();
-    const announcing = elapsed < service.announceUntil;
-    const ticker = announcing ? service.announceText : service.disrupted ? spec.stallTicker : spec.ticker;
+  function paintTicker(elapsed, announcing, ticker) {
+    s.save();
+    s.beginPath();
+    s.rect(SX, SY, SW, SH);
+    s.clip();
+    s.fillStyle = '#000000';
+    s.fillRect(SX, SY, SW, SH);
+    s.fillStyle = announcing ? '#ff5b46' : '#ffffff';
+    s.font = `600 40px ${TEXT}`;
+    track(s, 1);
+    const tw = s.measureText(ticker).width;
+    track(s, 0);
+    const span = tw + 160;
+    const tx = SX - ((elapsed * 112) % span);
+    track(s, 1);
+    s.fillText(ticker, tx, 312);
+    s.fillText(ticker, tx + span, 312);
+    track(s, 0);
+    s.restore();
+  }
 
+  function paintSource(elapsed, announcing, ticker, d) {
     s.save();
     s.textBaseline = 'alphabetic';
     s.textAlign = 'left';
@@ -441,23 +573,7 @@ function createBoard(spec, service) {
     drawRow(90, rows[0].dest, statusOf(rows[0]), rows[0].cancelled);
     drawRow(164, rows[1].dest, statusOf(rows[1]), rows[1].cancelled);
     s.fillRect(24, 240, W - 48, 2);
-
-    s.save();
-    s.beginPath();
-    s.rect(24, 248, W - 214, 96);
-    s.clip();
-    s.fillStyle = announcing ? '#ff5b46' : '#ffffff';
-    s.font = `600 40px ${TEXT}`;
-    track(s, 1);
-    const tw = s.measureText(ticker).width;
-    track(s, 0);
-    const span = tw + 160;
-    const tx = 24 - ((elapsed * 112) % span);
-    track(s, 1);
-    s.fillText(ticker, tx, 312);
-    s.fillText(ticker, tx + span, 312);
-    track(s, 0);
-    s.restore();
+    paintTicker(elapsed, announcing, ticker);
 
     s.fillStyle = '#ffffff';
     s.strokeStyle = '#ffffff';
@@ -469,33 +585,28 @@ function createBoard(spec, service) {
     s.fillText(spec.gleis.replace('GLEIS ', 'Gleis '), W - 102, 306);
     s.textAlign = 'left';
     s.restore();
+  }
 
-    const img = s.getImageData(0, 0, W, H).data;
-    ctx.drawImage(bg, 0, 0);
-    for (let gy = 0; gy < ROWS; gy++) {
-      const py = gy * PITCH + 2;
-      for (let gx = 0; gx < COLS; gx++) {
-        const px = gx * PITCH + 2;
-        const off = (py * W + px) * 4;
-        const r = img[off];
-        const g = img[off + 1];
-        const v = Math.max(r, g);
-        if (v < 26) continue;
-        const a = Math.min(1, v / 255);
-        const red = r > g * 1.4;
-        ctx.fillStyle = red
-          ? `rgb(${Math.round(150 + 105 * a)},${Math.round(24 + 46 * a)},${Math.round(18 + 34 * a)})`
-          : `rgb(${Math.round(176 + 76 * a)},${Math.round(76 + 98 * a)},${Math.round(6 + 48 * a)})`;
-        ctx.beginPath();
-        ctx.arc(px, py, 1.62, 0, TAU);
-        ctx.fill();
-        if (a > 0.78) {
-          ctx.fillStyle = red ? 'rgba(255,196,182,0.5)' : 'rgba(255,242,205,0.55)';
-          ctx.beginPath();
-          ctx.arc(px - 0.25, py - 0.25, 0.78, 0, TAU);
-          ctx.fill();
-        }
-      }
+  let content = '';
+
+  function drawBoard(elapsed) {
+    const d = new Date();
+    const announcing = elapsed < service.announceUntil;
+    const ticker = announcing ? service.announceText : service.disrupted ? spec.stallTicker : spec.ticker;
+    // the ticker scrolls every refresh, nothing else on the board moves until its text changes
+    const key = `${nowTime(d)} ${announcing} ${ticker} ${rows[0].dest}${statusOf(rows[0])} ${rows[1].dest}${statusOf(rows[1])}`;
+
+    if (key !== content) {
+      content = key;
+      paintSource(elapsed, announcing, ticker, d);
+      restore(0, 0, W, H);
+      stamp(0, 0, W, H);
+      ctx.putImageData(frame, 0, 0);
+    } else {
+      paintTicker(elapsed, announcing, ticker);
+      restore(SX, SY, SX + SW, SY + SH);
+      stamp(SX, SY, SX + SW, SY + SH);
+      ctx.putImageData(frame, 0, 0, SX * SCALE, SY * SCALE, SW * SCALE, SH * SCALE);
     }
     tex.needsUpdate = true;
   }
@@ -507,9 +618,8 @@ function createBoard(spec, service) {
 function createClock() {
   const S = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
   const ctx = canvas.getContext('2d');
+  scaledCanvas(canvas, S, S, ctx);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -687,7 +797,6 @@ export function createSigns(scene, opts = {}) {
   let modeTimer = 105;
   let announceTimer = 12;
   let announceIdx = 0;
-  const BOARD_INTERVAL = 1 / 9;
   const CLOCK_INTERVAL = 0.12;
 
   function announce() {
@@ -716,8 +825,9 @@ export function createSigns(scene, opts = {}) {
     boards.forEach((b) => b.tick(dt));
 
     boardTimer += dt;
-    if (boardTimer >= BOARD_INTERVAL) {
-      boardTimer %= BOARD_INTERVAL;
+    const interval = 1 / QUALITY.boardHz;
+    if (boardTimer >= interval) {
+      boardTimer %= interval;
       boards.forEach((b) => b.drawBoard(elapsed));
     }
     if (elapsedClock(dt)) {

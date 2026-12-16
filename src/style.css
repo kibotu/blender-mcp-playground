@@ -118,7 +118,7 @@ body:not(.locked) #app canvas {
 .start-card {
   position: relative;
   width: min(552px, 100%);
-  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
   overflow: auto;
   padding: clamp(22px, 3vw, 38px);
   border: 1px solid rgba(255, 255, 255, 0.105);
@@ -471,6 +471,98 @@ body.playing .hud {
   color: #8e908b;
 }
 
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip-button {
+  display: none;
+  font: inherit;
+}
+
+/* the intro card and hint bar swap copy per input device */
+.control.touch,
+.hint .touch,
+.card-foot .touch {
+  display: none;
+}
+
+body.touch .desk {
+  display: none;
+}
+
+body.touch .control.touch {
+  display: grid;
+}
+
+body.touch .hint span.touch {
+  display: inline-flex;
+}
+
+body.touch .card-foot .touch {
+  display: inline;
+}
+
+body.touch .chip kbd {
+  display: none;
+}
+
+body.touch #pauseButton {
+  display: inline-flex;
+}
+
+#soundChip,
+#pauseButton {
+  pointer-events: none;
+}
+
+body.touch #soundChip,
+body.touch #pauseButton {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.stick {
+  position: absolute;
+  display: none;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  width: 148px;
+  height: 148px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.07), rgba(6, 10, 12, 0.6));
+  opacity: 0.5;
+  pointer-events: auto;
+  touch-action: none;
+  transition: opacity 0.2s ease;
+}
+
+body.touch .stick {
+  display: block;
+}
+
+.stick.on {
+  opacity: 0.92;
+}
+
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #ffd98a, #d99a20 62%, #8c6110);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transform: translate(var(--stick-x, 0px), var(--stick-y, 0px));
+}
+
 .chip kbd {
   min-width: 18px;
   height: 18px;
@@ -575,7 +667,7 @@ body.playing .hud {
 
   .start-card {
     width: 100%;
-    max-height: 78vh;
+    max-height: 78dvh;
     padding: 22px 20px;
     border-radius: 20px;
   }
@@ -650,6 +742,38 @@ body.playing .hud {
     margin-top: 14px;
     padding-top: 11px;
   }
+}
+
+/* touch devices: no full-screen film grain and no per-frame backdrop blurs behind the HUD */
+body.touch {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.touch #grain {
+  display: none;
+}
+
+body.touch .chip,
+body.touch .hint,
+body.touch .hud-toast {
+  backdrop-filter: none;
+  background: rgba(6, 10, 12, 0.86);
+}
+
+body.touch .start-card {
+  backdrop-filter: none;
+  background: linear-gradient(160deg, rgba(12, 18, 21, 0.97), rgba(7, 11, 13, 0.95));
+}
+
+body.touch .hud-top {
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  right: calc(12px + env(safe-area-inset-right));
+}
+
+body.touch .hud-bottom {
+  bottom: calc(18px + env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: reduce) {
