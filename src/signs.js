@@ -332,7 +332,14 @@ function nowTime(d) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function createBoard() {
+const ANNOUNCEMENTS = [
+  'ACHTUNG LIEBE FAHRGÄSTE · WEGEN EINER TECHNISCHEN STÖRUNUNG IM U6-TUNNEL KOMMT ES ZU UNREGELMÄSSIGKEITEN UND VERSPÄTUNGEN',
+  'DIE DURCHSAGE · WEGEN TECHNISCHER STÖRUNUNG FAHREN DIE ZÜGE NUR IN UNGEWÖHNLICHEN ABSTÄNDEN · BITTE RECHNEN SIE MIT VERÄNDERTEN ABFAHRTSZEITEN',
+  'ACHTUNG · AUFGRUND EINER BETRIEBLICHEN STÖRUNUNG BEGINNT DIE FAHRT RICHTUNG ALT-TEGEL HEUTE VOM GLEIS 1',
+];
+const FIXED_ANNOUNCEMENT = 'ACHTUNG LIEBE FAHRGÄSTE · DIE TECHNISCHEN STÖRUNUNGEN SIND BEHOBEN · DER BETRIEB LAUFEN WIEDER REGELMÄSSIG';
+
+function createBoard(spec, service) {
   const W = 1024;
   const H = 388;
   const PITCH = 4;
@@ -372,11 +379,26 @@ function createBoard() {
   const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: true });
   mat.color.setRGB(1.34, 1.3, 1.22);
 
-  const TICKER =
-    'AM WOCHENENDE FÄHRT DIE U6 DURCHGEHEND BIS 04:00 UHR   +++   NACHTBUSSE AB KURT-SCHUMACHER-PLATZ   +++   BITTE ABSTAND ZUR GLEISKANTE HALTEN';
+  const rows = spec.dests.map((dest, i) => ({ dest, due: 110 + i * 200, cancelled: false, delay: 0 }));
 
-  function drawRow(y, dest, mins) {
-    s.strokeStyle = '#ffffff';
+  function tick(dt) {
+    for (const r of rows) {
+      r.due -= dt;
+      if (r.due > -18) continue;
+      r.due = (service.disrupted ? 300 : 170) + Math.random() * (service.disrupted ? 460 : 230);
+      r.cancelled = service.disrupted && Math.random() < 0.3;
+      r.delay = !r.cancelled && service.disrupted && Math.random() < 0.6 ? 2 + Math.floor(Math.random() * 8) : 0;
+    }
+  }
+
+  const statusOf = (r) => {
+    if (r.cancelled) return 'FÄLLT AUS';
+    if (r.delay) return `+${r.delay}'`;
+    return `${Math.max(1, Math.ceil(r.due / 60))}'`;
+  };
+
+  function drawRow(y, dest, status, cancelled) {
+    s.strokeStyle = cancelled ? '#ff4a38' : '#ffffff';
     s.lineWidth = 2.6;
     rr(s, 24, y, 84, 58, 5);
     s.stroke();
@@ -384,18 +406,21 @@ function createBoard() {
     s.font = `900 38px ${TEXT}`;
     s.fillText('U6', 66, y + 43);
     s.textAlign = 'left';
-    s.font = `800 54px ${TEXT}`;
+    s.font = `800 52px ${TEXT}`;
     track(s, 1);
     s.fillText(dest, 130, y + 45);
     track(s, 0);
     s.textAlign = 'right';
-    s.font = `800 54px ${TEXT}`;
-    s.fillText(mins, W - 26, y + 45);
+    s.font = status.length > 4 ? `700 40px ${TEXT}` : `800 54px ${TEXT}`;
+    s.fillText(status, W - 26, y + 45);
     s.textAlign = 'left';
   }
 
   function drawBoard(elapsed) {
     const d = new Date();
+    const announcing = elapsed < service.announceUntil;
+    const ticker = announcing ? service.announceText : service.disrupted ? spec.stallTicker : spec.ticker;
+
     s.save();
     s.textBaseline = 'alphabetic';
     s.textAlign = 'left';
@@ -405,7 +430,7 @@ function createBoard() {
 
     track(s, 4);
     s.font = `700 30px ${TEXT}`;
-    s.fillText('U6 · GLEIS 2', 26, 50);
+    s.fillText(`U6 · ${spec.gleis}${announcing ? ' · ACHTUNG' : ''}`, 26, 50);
     track(s, 3);
     s.textAlign = 'right';
     s.fillText(nowTime(d), W - 26, 50);
@@ -413,53 +438,61 @@ function createBoard() {
     track(s, 0);
     s.fillRect(24, 68, W - 48, 2);
 
-    drawRow(90, 'K.-Schumacher-Pl.', "10'");
-    drawRow(164, 'Alt-Tegel', "12'");
+    drawRow(90, rows[0].dest, statusOf(rows[0]), rows[0].cancelled);
+    drawRow(164, rows[1].dest, statusOf(rows[1]), rows[1].cancelled);
     s.fillRect(24, 240, W - 48, 2);
 
     s.save();
     s.beginPath();
     s.rect(24, 248, W - 214, 96);
     s.clip();
+    s.fillStyle = announcing ? '#ff5b46' : '#ffffff';
     s.font = `600 40px ${TEXT}`;
     track(s, 1);
-    const tw = s.measureText(TICKER).width;
+    const tw = s.measureText(ticker).width;
     track(s, 0);
     const span = tw + 160;
     const tx = 24 - ((elapsed * 112) % span);
     track(s, 1);
-    s.fillText(TICKER, tx, 312);
-    s.fillText(TICKER, tx + span, 312);
+    s.fillText(ticker, tx, 312);
+    s.fillText(ticker, tx + span, 312);
     track(s, 0);
     s.restore();
 
+    s.fillStyle = '#ffffff';
     s.strokeStyle = '#ffffff';
     s.lineWidth = 2.4;
     rr(s, W - 178, 264, 152, 62, 6);
     s.stroke();
     s.textAlign = 'center';
     s.font = `800 36px ${TEXT}`;
-    s.fillText('Gleis 2', W - 102, 306);
+    s.fillText(spec.gleis.replace('GLEIS ', 'Gleis '), W - 102, 306);
     s.textAlign = 'left';
     s.restore();
 
     const img = s.getImageData(0, 0, W, H).data;
     ctx.drawImage(bg, 0, 0);
     for (let gy = 0; gy < ROWS; gy++) {
-      const sy = gy * PITCH + 2;
+      const py = gy * PITCH + 2;
       for (let gx = 0; gx < COLS; gx++) {
-        const sx = gx * PITCH + 2;
-        const v = img[(sy * W + sx) * 4];
+        const px = gx * PITCH + 2;
+        const off = (py * W + px) * 4;
+        const r = img[off];
+        const g = img[off + 1];
+        const v = Math.max(r, g);
         if (v < 26) continue;
         const a = Math.min(1, v / 255);
-        ctx.fillStyle = `rgb(${Math.round(176 + 76 * a)},${Math.round(76 + 98 * a)},${Math.round(6 + 48 * a)})`;
+        const red = r > g * 1.4;
+        ctx.fillStyle = red
+          ? `rgb(${Math.round(150 + 105 * a)},${Math.round(24 + 46 * a)},${Math.round(18 + 34 * a)})`
+          : `rgb(${Math.round(176 + 76 * a)},${Math.round(76 + 98 * a)},${Math.round(6 + 48 * a)})`;
         ctx.beginPath();
-        ctx.arc(sx, sy, 1.62, 0, TAU);
+        ctx.arc(px, py, 1.62, 0, TAU);
         ctx.fill();
         if (a > 0.78) {
-          ctx.fillStyle = 'rgba(255,242,205,0.55)';
+          ctx.fillStyle = red ? 'rgba(255,196,182,0.5)' : 'rgba(255,242,205,0.55)';
           ctx.beginPath();
-          ctx.arc(sx - 0.25, sy - 0.25, 0.78, 0, TAU);
+          ctx.arc(px - 0.25, py - 0.25, 0.78, 0, TAU);
           ctx.fill();
         }
       }
@@ -468,7 +501,7 @@ function createBoard() {
   }
 
   drawBoard(0);
-  return { tex, mat, drawBoard };
+  return { tex, mat, drawBoard, tick };
 }
 
 function createClock() {
@@ -582,7 +615,7 @@ function createClock() {
   return { tex, mat, drawClock };
 }
 
-export function createSigns(scene) {
+export function createSigns(scene, opts = {}) {
   const group = new THREE.Group();
   group.name = 'SignageOverlays';
   scene.add(group);
@@ -598,9 +631,27 @@ export function createSigns(scene) {
     return mesh;
   };
 
-  // departure board + analog clock
-  const board = createBoard();
-  addPlane('DepartureBoard_Display', board.mat, 2.33, 0.88, -1.495, 3.58, 7.06);
+  // The line is already compromised when you arrive; normal service comes back later.
+  const service = { disrupted: true, announceText: '', announceUntil: 0 };
+  const TICKER =
+    'AM WOCHENENDE FÄHRT DIE U6 DURCHGEHEND BIS 04:00 UHR   +++   NACHTBUSSE AB KURT-SCHUMACHER-PLATZ   +++   BITTE ABSTAND ZUR GLEISKANTE HALTEN';
+  const STALL_TICKER =
+    'STÖRUNUNG IM U6-BETRIEB · UNGEWÖHNLICHE ABSTÄNDE · VERSPÄTUNGEN MÖGLICH   +++   BITTE ABSTAND ZUR GLEISKANTE HALTEN   +++   FAHRAUSKÜNFTE AM AUSGANG';
+
+  const boards = [
+    createBoard(
+      { gleis: 'GLEIS 2', dests: ['Alt-Tegel', 'Kurt-Schumacher-Pl.'], ticker: TICKER, stallTicker: STALL_TICKER },
+      service,
+    ),
+    createBoard(
+      { gleis: 'GLEIS 1', dests: ['Alt-Mariendorf', 'Kurt-Schumacher-Pl.'], ticker: TICKER, stallTicker: STALL_TICKER },
+      service,
+    ),
+  ];
+
+  // hanging board, one face per direction: Gleis 2 toward +z, Gleis 1 toward -z
+  addPlane('DepartureBoard_Display', boards[0].mat, 2.33, 0.88, -1.495, 3.58, 7.06);
+  addPlane('DepartureBoard_Display_Back', boards[1].mat, 2.33, 0.88, -1.495, 3.58, 6.82, Math.PI);
 
   const clock = createClock();
   addPlane('StationClock_Face', clock.mat, 0.8, 0.8, -3.225, 3.58, 7.06);
@@ -633,15 +684,41 @@ export function createSigns(scene) {
   let elapsed = 0;
   let boardTimer = 0;
   let lastClockSecond = -1;
+  let modeTimer = 105;
+  let announceTimer = 12;
+  let announceIdx = 0;
   const BOARD_INTERVAL = 1 / 9;
   const CLOCK_INTERVAL = 0.12;
 
+  function announce() {
+    service.announceText = service.disrupted
+      ? ANNOUNCEMENTS[announceIdx++ % ANNOUNCEMENTS.length]
+      : FIXED_ANNOUNCEMENT;
+    service.announceUntil = elapsed + 15;
+    if (opts.onAnnounce) opts.onAnnounce();
+  }
+
   function update(dt) {
     elapsed += dt;
+
+    modeTimer -= dt;
+    if (modeTimer <= 0) {
+      service.disrupted = !service.disrupted;
+      modeTimer = service.disrupted ? 125 + Math.random() * 60 : 70 + Math.random() * 50;
+      announce();
+    }
+    announceTimer -= dt;
+    if (announceTimer <= 0) {
+      announceTimer = 48 + Math.random() * 34;
+      announce();
+    }
+
+    boards.forEach((b) => b.tick(dt));
+
     boardTimer += dt;
     if (boardTimer >= BOARD_INTERVAL) {
       boardTimer %= BOARD_INTERVAL;
-      board.drawBoard(elapsed);
+      boards.forEach((b) => b.drawBoard(elapsed));
     }
     if (elapsedClock(dt)) {
       const now = new Date();
@@ -661,5 +738,5 @@ export function createSigns(scene) {
     return true;
   }
 
-  return { group, update };
+  return { group, update, service };
 }

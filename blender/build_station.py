@@ -289,8 +289,11 @@ def box_obj(name, x0, x1, y0, y1, z0, z1, mat_name, uv="world", bevel=0.0):
 
 
 # Key dimensions
-PLAT_X0, PLAT_X1 = -4.7, 2.8
-TRACK_X1 = 8.2
+# Island platform with one track on each side: build_side() emits the trough,
+# tiled wall, ad lightboxes and tunnel bore once per side, mirrored.
+PLAT_X0, PLAT_X1 = -4.7, 4.7
+TROUGH_W, WALL_T = 5.4, 0.35
+OUTER_X = PLAT_X1 + TROUGH_W + WALL_T
 PLAT_Y0, PLAT_Y1 = -28.0, 42.0
 CEIL_Z = 4.45
 BEAM_BOTTOM = 3.96
@@ -299,66 +302,121 @@ BEAMS = [-27.5, -21.5, -14.5, -7.5, -0.5, 6.5, 13.5, 20.5, 27.5, 34.5, 41.5]
 AD_YS = [-18.0, -11.0, -4.0, 3.0, 10.0, 17.0, 24.0, 31.0, 38.0]
 
 # ---------------------------------------------------------------------------
-# Platform and track
+# Platform slab
 # ---------------------------------------------------------------------------
 box_obj("Platform_Base", PLAT_X0, PLAT_X1, PLAT_Y0, PLAT_Y1, -1.15, 0.0, "ConcreteDark")
 box_obj("Platform_Floor", PLAT_X0, PLAT_X1, PLAT_Y0, PLAT_Y1, 0.0, 0.018, "Floor")
-box_obj("Platform_EdgeStone", 2.52, 2.8, PLAT_Y0, PLAT_Y1, 0.018, 0.028, "EdgeStone")
-box_obj("Platform_SafetyStrip", 2.16, 2.40, PLAT_Y0, PLAT_Y1, 0.018, 0.027, "SafetyStrip")
-box_obj("Platform_EdgeFace", 2.80, 2.84, PLAT_Y0, PLAT_Y1, -1.10, -0.015, "ConcreteDark")
 
-box_obj("Track_Bed", 2.8, TRACK_X1, -44.0, 58.0, -1.3, TRACK_Z, "Ballast")
 
-sleepers = Builder("Track_Sleepers")
-y = -43.6
-while y < 57.8:
-    sleepers.box(4.55, 7.0, y - 0.13, y + 0.13, TRACK_Z, -1.0, "SleeperConcrete")
-    y += 0.78
-sleepers.finish()
+def build_side(tag, sign):
+    """Trough, tiled wall, ad lightboxes and tunnel bore for one side.
 
-for side, cx in (("Left", 5.08), ("Right", 6.52)):
-    rail = Builder(f"Rail_{side}")
-    rail.box(cx - 0.065, cx + 0.065, -44.0, 58.0, -0.90, -0.79, "RailSteel")
-    rail.box(cx - 0.022, cx + 0.022, -44.0, 58.0, -0.97, -0.90, "RailSteel")
-    rail.box(cx - 0.11, cx + 0.11, -44.0, 58.0, -1.0, -0.97, "RailSteel")
-    rail.finish()
+    tag is the name suffix, sign +1 for the +X side and -1 for the -X side.
+    Local x is metres outward from the platform edge, so the mirrored side only
+    flips the sign; every other dimension is shared.
+    """
+    base = 0 if sign > 0 else 9
 
-box_obj("ThirdRail_Cover", 7.40, 7.74, -44.0, 58.0, -0.80, -0.62, "ThirdRailCover")
+    def bx(r0, r1):
+        a, b = PLAT_X1 + r0, PLAT_X1 + r1
+        return (-b, -a) if sign < 0 else (a, b)
+
+    x0, x1 = bx(-0.28, 0.0)
+    box_obj(f"Platform_EdgeStone_{tag}", x0, x1, PLAT_Y0, PLAT_Y1, 0.018, 0.028, "EdgeStone")
+    x0, x1 = bx(-0.64, -0.40)
+    box_obj(f"Platform_SafetyStrip_{tag}", x0, x1, PLAT_Y0, PLAT_Y1, 0.018, 0.027, "SafetyStrip")
+    x0, x1 = bx(0.0, 0.04)
+    box_obj(f"Platform_EdgeFace_{tag}", x0, x1, PLAT_Y0, PLAT_Y1, -1.10, -0.015, "ConcreteDark")
+
+    x0, x1 = bx(0.0, TROUGH_W)
+    box_obj(f"Track_Bed_{tag}", x0, x1, -44.0, 58.0, -1.3, TRACK_Z, "Ballast")
+
+    sleepers = Builder(f"Track_Sleepers_{tag}")
+    y = -43.6
+    while y < 57.8:
+        sleepers.box(*bx(1.75, 4.2), y - 0.13, y + 0.13, TRACK_Z, -1.0, "SleeperConcrete")
+        y += 0.78
+    sleepers.finish()
+
+    for sub, rel in (("Inner", 2.28), ("Outer", 3.72)):
+        rail = Builder(f"Rail_{sub}_{tag}")
+        a, b = bx(rel - 0.065, rel + 0.065)
+        rail.box(a, b, -44.0, 58.0, -0.90, -0.79, "RailSteel")
+        a, b = bx(rel - 0.022, rel + 0.022)
+        rail.box(a, b, -44.0, 58.0, -0.97, -0.90, "RailSteel")
+        a, b = bx(rel - 0.11, rel + 0.11)
+        rail.box(a, b, -44.0, 58.0, -1.0, -0.97, "RailSteel")
+        rail.finish()
+
+    x0, x1 = bx(4.60, 4.94)
+    box_obj(f"ThirdRail_Cover_{tag}", x0, x1, -44.0, 58.0, -0.80, -0.62, "ThirdRailCover")
+
+    x0, x1 = bx(TROUGH_W, TROUGH_W + WALL_T)
+    box_obj(f"Track_Wall_{tag}", x0, x1, PLAT_Y0, PLAT_Y1, -1.3, CEIL_Z, "WallTile")
+
+    pilasters = Builder(f"WallTile_Pilasters_{tag}")
+    for yc in BEAMS:
+        a, b = bx(TROUGH_W - 0.16, TROUGH_W)
+        pilasters.box(a, b, yc - 0.28, yc + 0.28, -1.1, CEIL_Z, "WallTileTrim")
+    pilasters.finish()
+
+    # Strip light between the ad frames and the station name plates.
+    a, b = bx(TROUGH_W - 0.12, TROUGH_W - 0.06)
+    box_obj(f"Track_Wall_Lights_{tag}", a, b, PLAT_Y0, PLAT_Y1, 2.92, 3.06, "Fluorescent")
+
+    conduits = Builder(f"Ceiling_Conduits_{tag}")
+    a, b = bx(5.06, 5.14)
+    conduits.box(a, b, PLAT_Y0, PLAT_Y1, 4.24, 4.32, "MetalFrame")
+    a, b = bx(4.94, 5.00)
+    conduits.box(a, b, PLAT_Y0, PLAT_Y1, 4.12, 4.18, "MetalFrame")
+    conduits.finish()
+
+    for i, yc in enumerate(AD_YS):
+        a, b = bx(TROUGH_W - 0.18, TROUGH_W)
+        box_obj(f"AdFrame_{base + i}", a, b, yc - 0.74, yc + 0.74, 0.48, 2.80, "MetalFrame")
+        a, b = bx(TROUGH_W - 0.20, TROUGH_W - 0.17)
+        box_obj(f"AdPanel_{base + i}", a, b, yc - 0.66, yc + 0.66, 0.57, 2.72, "AdSurface", uv="fit")
+        a, b = bx(TROUGH_W - 0.20, TROUGH_W - 0.14)
+        box_obj(f"WallPlate_{base + i}", a, b, yc - 0.90, yc + 0.90, 3.34, 3.68, "SignNavy", uv="fit")
+
+    bores = (
+        ("Far", (42.0, 42.3), (42.3, 58.0), (58.0, 58.25)),
+        ("Near", (-28.3, -28.0), (-44.0, -28.3), (-44.25, -44.0)),
+    )
+    for label, header, bore, cap in bores:
+        a, b = bx(0.0, TROUGH_W)
+        box_obj(f"Tunnel_{label}_Header_{tag}", a, b, header[0], header[1], 3.4, 4.5, "ConcreteEnd")
+        a, b = bx(-0.35, 0.0)
+        box_obj(f"Tunnel_{label}_InnerWall_{tag}", a, b, bore[0], bore[1], -1.3, 3.4, "TunnelDark")
+        a, b = bx(TROUGH_W, TROUGH_W + WALL_T)
+        box_obj(f"Tunnel_{label}_OuterWall_{tag}", a, b, bore[0], bore[1], -1.3, 3.4, "TunnelDark")
+        a, b = bx(-0.35, TROUGH_W + WALL_T)
+        box_obj(f"Tunnel_{label}_Ceiling_{tag}", a, b, bore[0], bore[1], 3.4, 3.75, "TunnelDark")
+        a, b = bx(-0.40, TROUGH_W + WALL_T + 0.05)
+        box_obj(f"Tunnel_{label}_Cap_{tag}", a, b, cap[0], cap[1], -1.3, 3.8, "TunnelDark")
+
 
 # ---------------------------------------------------------------------------
 # Ceiling, beams, strip lights
 # ---------------------------------------------------------------------------
-box_obj("Ceiling_Slab", PLAT_X0, TRACK_X1, PLAT_Y0, PLAT_Y1, CEIL_Z, 4.85, "ConcreteCeiling")
+box_obj("Ceiling_Slab", -OUTER_X, OUTER_X, PLAT_Y0, PLAT_Y1, CEIL_Z, 4.85, "ConcreteCeiling")
 beams = Builder("Ceiling_Beams")
 for yc in BEAMS:
-    beams.box(PLAT_X0, TRACK_X1, yc - 0.25, yc + 0.25, BEAM_BOTTOM, 4.46, "ConcreteBeam")
+    beams.box(-OUTER_X, OUTER_X, yc - 0.25, yc + 0.25, BEAM_BOTTOM, 4.46, "ConcreteBeam")
 beams.finish()
 
 LIGHT_YS = [-24.5, -18.0, -11.0, -4.0, 3.0, 10.0, 17.0, 24.0, 31.0, 38.0]
 housings = Builder("CeilingLight_Housings")
 diffusers = Builder("CeilingLight_Diffusers")
 for yc in LIGHT_YS:
-    housings.box(-2.55, 1.75, yc - 0.15, yc + 0.15, 4.42, 4.46, "MetalFrame")
-    diffusers.box(-2.45, 1.65, yc - 0.10, yc + 0.10, 4.355, 4.425, "Fluorescent")
+    housings.box(-2.15, 2.15, yc - 0.15, yc + 0.15, 4.42, 4.46, "MetalFrame")
+    diffusers.box(-2.05, 2.05, yc - 0.10, yc + 0.10, 4.355, 4.425, "Fluorescent")
 housings.finish()
 diffusers.finish()
 
-conduits = Builder("Ceiling_Conduits")
-conduits.box(7.86, 7.94, PLAT_Y0, PLAT_Y1, 4.24, 4.32, "MetalFrame")
-conduits.box(7.74, 7.80, PLAT_Y0, PLAT_Y1, 4.12, 4.18, "MetalFrame")
-conduits.finish()
-
 # ---------------------------------------------------------------------------
-# Walls, columns, platform ends, tunnels
+# Columns and platform ends
 # ---------------------------------------------------------------------------
-box_obj("Left_Wall", -5.1, -4.7, PLAT_Y0, PLAT_Y1, 0.0, CEIL_Z, "Brick")
-box_obj("Right_Wall", TRACK_X1, TRACK_X1 + 0.35, PLAT_Y0, PLAT_Y1, -1.3, CEIL_Z, "WallTile")
-
-pilasters = Builder("WallTile_Pilasters")
-for yc in BEAMS:
-    pilasters.box(8.04, TRACK_X1, yc - 0.28, yc + 0.28, -1.1, CEIL_Z, "WallTileTrim")
-pilasters.finish()
-
 COL_NEAR = (-4.7, -3.50, -8.05, -6.95)
 COL_MID = (-4.7, -3.80, 13.05, 13.95)
 COL_FAR = (-4.7, -3.80, 27.05, 27.95)
@@ -372,26 +430,8 @@ box_obj("Platform_End_Near", PLAT_X0, PLAT_X1, PLAT_Y0 - 0.3, PLAT_Y0, -0.3, 4.5
 box_obj("Platform_End_Far_Door", -1.6, 0.5, PLAT_Y1 - 0.04, PLAT_Y1, 0.02, 2.25, "KioskDoor")
 box_obj("Platform_End_Near_Door", -1.6, 0.5, PLAT_Y0, PLAT_Y0 + 0.04, 0.02, 2.25, "KioskDoor")
 
-# Far tunnel (y = 42..58) and near tunnel (y = -44..-28)
-box_obj("Tunnel_Far_Header", PLAT_X1, TRACK_X1, PLAT_Y1, PLAT_Y1 + 0.3, 3.4, 4.5, "ConcreteEnd")
-box_obj("Tunnel_Far_LeftWall", 2.45, PLAT_X1, PLAT_Y1 + 0.3, 58.0, -1.3, 3.4, "TunnelDark")
-box_obj("Tunnel_Far_RightWall", TRACK_X1, TRACK_X1 + 0.35, PLAT_Y1 + 0.3, 58.0, -1.3, 3.4, "TunnelDark")
-box_obj("Tunnel_Far_Ceiling", 2.45, TRACK_X1 + 0.35, PLAT_Y1 + 0.3, 58.0, 3.4, 3.75, "TunnelDark")
-box_obj("Tunnel_Far_Cap", 2.4, TRACK_X1 + 0.4, 58.0, 58.25, -1.3, 3.8, "TunnelDark")
-
-box_obj("Tunnel_Near_Header", PLAT_X1, TRACK_X1, PLAT_Y0 - 0.3, PLAT_Y0, 3.4, 4.5, "ConcreteEnd")
-box_obj("Tunnel_Near_LeftWall", 2.45, PLAT_X1, -44.0, PLAT_Y0 - 0.3, -1.3, 3.4, "TunnelDark")
-box_obj("Tunnel_Near_RightWall", TRACK_X1, TRACK_X1 + 0.35, -44.0, PLAT_Y0 - 0.3, -1.3, 3.4, "TunnelDark")
-box_obj("Tunnel_Near_Ceiling", 2.45, TRACK_X1 + 0.35, -44.0, PLAT_Y0 - 0.3, 3.4, 3.75, "TunnelDark")
-box_obj("Tunnel_Near_Cap", 2.4, TRACK_X1 + 0.4, -44.25, -44.0, -1.3, 3.8, "TunnelDark")
-
-# ---------------------------------------------------------------------------
-# Ad lightboxes and station name plates on the track wall
-# ---------------------------------------------------------------------------
-for i, yc in enumerate(AD_YS):
-    box_obj(f"AdFrame_{i}", 8.02, TRACK_X1, yc - 0.74, yc + 0.74, 0.48, 2.80, "MetalFrame")
-    box_obj(f"AdPanel_{i}", 8.00, 8.03, yc - 0.66, yc + 0.66, 0.57, 2.72, "AdSurface", uv="fit")
-    box_obj(f"WallPlate_{i}", 8.00, 8.06, yc - 0.90, yc + 0.90, 3.34, 3.68, "SignNavy", uv="fit")
+build_side("R", 1)
+build_side("L", -1)
 
 # ---------------------------------------------------------------------------
 # Hanging departure board casing (clock and LED matrix are added in Three.js)

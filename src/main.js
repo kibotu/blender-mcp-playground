@@ -10,6 +10,8 @@ import { applyStationMaterials } from './materials.js';
 import { createSigns } from './signs.js';
 import { createControls } from './controls.js';
 import { createStationAudio } from './audio.js';
+import { createTrains } from './train.js';
+import { createPeople } from './people.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,7 +29,7 @@ const toastEl = $('toast');
 const hint = $('hint');
 
 const SPAWN = { x: -0.55, z: 13.2, yaw: 0.03, pitch: 0.06 };
-const BOUNDS = { minX: -4.36, maxX: 2.4, minZ: -39.2, maxZ: 26.4 };
+const BOUNDS = { minX: -4.36, maxX: 4.36, minZ: -39.2, maxZ: 26.4 };
 const COLLIDERS = {
   boxes: [
     { minX: -4.7, maxX: -2.45, minZ: -7.6, maxZ: 5.6 },
@@ -59,6 +61,10 @@ let bloom = null;
 let controls = null;
 let signs = null;
 let dust = null;
+let trains = null;
+let people = null;
+let trainLevel = 0;
+let trainAudioTimer = 0;
 let elapsed = 0;
 let hintTimer = 0;
 let toastTimer = 0;
@@ -98,8 +104,8 @@ function buildLights() {
   FIXTURE_Z.forEach((z, i) => {
     if (z === 11) {
       const spot = new THREE.SpotLight(0xffefd8, 46, 16, 1.02, 0.7, 2);
-      spot.position.set(-0.35, 4.14, z);
-      spot.target.position.set(-0.35, 0, z - 0.6);
+      spot.position.set(0, 4.14, z);
+      spot.target.position.set(0, 0, z - 0.6);
       spot.castShadow = true;
       spot.shadow.mapSize.set(1024, 1024);
       spot.shadow.camera.near = 0.5;
@@ -111,8 +117,8 @@ function buildLights() {
       scene.add(spot.target);
       return;
     }
-    const fill = new THREE.PointLight(0xfff0da, 24, 15, 2);
-    fill.position.set(-0.35, 3.68, z);
+    const fill = new THREE.PointLight(0xfff0da, 26, 16, 2);
+    fill.position.set(0, 3.68, z);
     scene.add(fill);
     void i;
   });
@@ -133,13 +139,21 @@ function buildLights() {
   cold.position.set(-2.15, 1.7, -3.3);
   scene.add(cold);
 
-  // tunnel signal / depth
-  const signal = new THREE.PointLight(0xff2a1a, 7, 10, 2);
-  signal.position.set(5.6, 1.35, -52);
-  scene.add(signal);
-  const tunnelFill = new THREE.PointLight(0x8fa7bf, 5, 14, 2);
-  tunnelFill.position.set(5.2, 2.6, -44);
-  scene.add(tunnelFill);
+  // per track: red signal deep in the tunnel, a cool wash at the mouth, trough lighting
+  for (const side of [1, -1]) {
+    const x = 7.7 * side;
+    const signal = new THREE.PointLight(0xff2a1a, 7, 10, 2);
+    signal.position.set(x, 1.35, -52);
+    scene.add(signal);
+    const tunnelFill = new THREE.PointLight(0x8fa7bf, 5, 14, 2);
+    tunnelFill.position.set(x, 2.6, -44);
+    scene.add(tunnelFill);
+    for (const z of [12, -22]) {
+      const trough = new THREE.PointLight(0xcfe0ee, 6, 15, 2);
+      trough.position.set(x, 3.05, z);
+      scene.add(trough);
+    }
+  }
 }
 
 function createDust() {
@@ -258,11 +272,18 @@ function onModelLoaded(gltf) {
 
   const matResult = applyStationMaterials(model);
   console.info('[station] materials', matResult.stats);
-  signs = createSigns(scene);
+  signs = createSigns(scene, {
+    onAnnounce: () => {
+      audio.chime();
+      showToast('Durchsage · Störung im Betriebsablauf');
+    },
+  });
+  trains = createTrains(scene);
+  people = createPeople(model, { trainLevel: () => trainLevel });
   dust = createDust();
   buildLights();
 
-  window.__stationDebug = { scene, camera, renderer, controls, audio, sceneState: () => state };
+  window.__stationDebug = { scene, camera, renderer, controls, audio, signs, trains, people, sceneState: () => state };
 
   loadRow.classList.add('done');
   loadFill.style.width = '100%';
@@ -405,6 +426,25 @@ function init() {
     if (controls) controls.update(dt);
     if (signs) signs.update(dt);
     if (dust) dust.update(elapsed);
+
+    if (state === 'paused') {
+      if (trainLevel !== 0) {
+        trainLevel = 0;
+        audio.setTrain(0, 0);
+      }
+    } else {
+      if (trains) {
+        const t = trains.update(dt, camera.position);
+        trainLevel = t.level;
+        trainAudioTimer += dt;
+        if (trainAudioTimer >= 0.1) {
+          trainAudioTimer = 0;
+          audio.setTrain(t.level, t.pan);
+        }
+      }
+      if (people) people.update(dt);
+    }
+
     composer.render();
   };
   requestAnimationFrame(frame);

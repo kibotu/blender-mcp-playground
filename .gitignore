@@ -477,3 +477,6 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/windows,macos,jetbrains+all,visualstudiocode,node,python
+
+### Blender ###
+*.blend1
