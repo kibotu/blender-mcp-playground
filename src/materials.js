@@ -772,9 +772,9 @@ function tuneMaterial(m, tex) {
   m.needsUpdate = true;
 }
 
-function rotateHalfTurn(t) {
-  t.center.set(0.5, 0.5);
-  t.rotation = Math.PI;
+function flipCanvasRows(t) {
+  // GLB "fit" UVs on the track wall sample canvas rows top-down.
+  t.flipY = false;
   t.needsUpdate = true;
   return t;
 }
@@ -789,8 +789,8 @@ export function applyStationMaterials(root) {
     safety: makeSafetyTexture(),
     ballast: makeBallastTexture(),
     // GLB "fit" UVs on the track wall arrive rotated 180 degrees.
-    plate: rotateHalfTurn(createWallPlateTexture()),
-    posters: Array.from({ length: 6 }, (_, i) => rotateHalfTurn(createPosterTexture(i))),
+    plate: flipCanvasRows(createWallPlateTexture()),
+    posters: Array.from({ length: 6 }, (_, i) => flipCanvasRows(createPosterTexture(i))),
   };
 
   const glass = new THREE.MeshPhysicalMaterial({
