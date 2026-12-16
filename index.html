@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#060a0b" />
+    <meta
+      name="description"
+      content="A walkable Three.js reconstruction of Berlin U-Bahn platform Gleis 2 at Kurt-Schumacher-Platz, built from a reference photograph."
+    />
+    <title>Gleis 2 — U6 Kurt-Schumacher-Platz</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c4ea5'/%3E%3Ctext x='32' y='46' font-family='Arial Black,Arial' font-size='40' font-weight='900' text-anchor='middle' fill='%23ffffff'%3EU%3C/text%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app" aria-label="Interactive 3D subway station"></div>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="grain" aria-hidden="true"></div>
+
+    <section id="overlay" class="overlay" aria-labelledby="title">
+      <div class="start-card">
+        <div class="kicker">
+          <span class="u-badge" aria-hidden="true">U6</span>
+          <span>Kurt-Schumacher-Platz · Gleis 2</span>
+          <span class="kicker-status" id="kickerStatus">Loading</span>
+        </div>
+
+        <h1 id="title">Gleis <span>2</span></h1>
+
+        <p class="lede" id="lede">
+          A late shift under Kurt-Schumacher-Platz. The board says ten minutes — enough time to
+          walk the platform, glance down the tunnel and see who else is waiting.
+        </p>
+
+        <button id="startButton" class="start-button" type="button" disabled>
+          <span id="startLabel">Loading station</span>
+          <span class="start-arrow" aria-hidden="true">→</span>
+        </button>
+
+        <div class="load-row" id="loadRow">
+          <div class="load-track"><div class="load-fill" id="loadFill"></div></div>
+          <span id="loadText">Fetching 3D model…</span>
+        </div>
+
+        <div class="controls" aria-label="Controls">
+          <div class="control">
+            <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+            <div><strong>Walk</strong><span>arrow keys work too</span></div>
+          </div>
+          <div class="control">
+            <div class="keys"><kbd class="wide">Mouse</kbd></div>
+            <div><strong>Look</strong><span>click to capture cursor</span></div>
+          </div>
+          <div class="control">
+            <div class="keys"><kbd class="wide">Shift</kbd></div>
+            <div><strong>Hurry</strong><span>hold while walking</span></div>
+          </div>
+          <div class="control">
+            <div class="keys"><kbd>M</kbd></div>
+            <div><strong>Sound</strong><span>ambience &amp; footsteps</span></div>
+          </div>
+        </div>
+
+        <div class="card-foot">
+          <span>Platform 2 · toward Alt-Tegel</span>
+          <span><kbd>R</kbd> back to start · <kbd>Esc</kbd> release mouse</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="hud" class="hud" aria-hidden="true">
+      <div class="hud-top">
+        <div class="chip">
+          <span class="chip-dot"></span>
+          <span>Kurt-Schumacher-Platz</span>
+          <span class="chip-sep">/</span>
+          <span>Gleis 2</span>
+        </div>
+        <div class="chip chip-right" id="soundChip">Sound on <kbd>M</kbd></div>
+      </div>
+
+      <div class="crosshair" aria-hidden="true"></div>
+      <div class="hud-toast" id="toast" role="status" aria-live="polite"></div>
+
+      <div class="hud-bottom">
+        <div class="hint" id="hint">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+          <span><kbd>Shift</kbd> hurry</span>
+          <span><kbd>R</kbd> reset</span>
+          <span><kbd>Esc</kbd> pause</span>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
